@@ -1,0 +1,8 @@
+Calendar
+-----
+
+- Autosave
+- Buffer overflow prevention for screen resize while making new entry where functions to use in configuration
+- basic `is_` where functions to use in configuration
+
+

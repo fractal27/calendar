@@ -1,9 +1,20 @@
 
-LIBS=`pkgconf --libs ncurses` -lm
+LIBS   :=`pkgconf --libs ncurses` -lm
+TARGET := calendar
+SOURCES:= main.c calendar.c
+HEADERS:= 		 calendar.h config.h
 
-calendar: main.c calendar.c calendar.h config.h
-	$(CC) -O2 -o calendar main.c calendar.c $(LIBS)
+all: ${TARGET} test
 
+${TARGET}: ${SOURCES} ${HEADERS}
+	${CC} -O2 -o ${TARGET} ${SOURCES} ${LIBS}
 
-#test: test.c
-# $(CC) -O2 -o test test.c $(LIBS)
+clean:
+	rm -f ${TARGET}
+
+# TO IMPLEMENT
+#
+# test: ${TARGET_TEST}
+# 	./target_test -d 14 -v
+
+.PHONY: clean all

@@ -74,6 +74,18 @@ clamp(int v, int min, int max){
 
 
 bool 
+action_move_selected_down([[maybe_unused]] struct sstate* pstate){
+       if(pstate->entry_selected_index >= pstate->entries.count - 1)
+              return false;
+
+       struct calendar_entry tmp = pstate->entries.items[pstate->entry_selected_index];
+       pstate->entries.items[pstate->entry_selected_index] = pstate->entries.items[pstate->entry_selected_index+1];
+       pstate->entries.items[pstate->entry_selected_index+1] = tmp;
+       action_selection_down(pstate);
+       return true;
+}
+
+bool 
 action_selection_down([[maybe_unused]] struct sstate* pstate){
        if(pstate->entry_selected_index < pstate->entries.count-1) {
               pstate->entry_selected_index++;
@@ -95,10 +107,19 @@ exec_due(const char* timer_path, long long secs){
 }
 
 bool 
+action_move_selected_up([[maybe_unused]] struct sstate* pstate){
+       struct calendar_entry tmp = pstate->entries.items[pstate->entry_selected_index];
+       pstate->entries.items[pstate->entry_selected_index] = pstate->entries.items[pstate->entry_selected_index-1];
+       pstate->entries.items[pstate->entry_selected_index-1] = tmp;
+       action_selection_up(pstate);
+       return true;
+}
+
+bool 
 action_selection_up([[maybe_unused]] struct sstate* pstate){
        if(pstate->entry_selected_index > 0) {
               pstate->entry_selected_index--;
-       }
+       } else return false;
        mvprintw(0, 3, "[up]");
        refresh();
        return true;
@@ -345,8 +366,20 @@ bool action_delete_entry([[maybe_unused]] struct sstate* pstate){
        if(!pstate->entries.count)
               return false;
 
-       if(i != pstate->entries.count - 1)
-              memmove(&pstate->entries.items[i],&pstate->entries.items[i+1],sizeof(struct calendar_entry));
+       calendar_entry* entry_sel = &pstate->entries.items[i];
+       size_t idx;
+       // endwin();
+       if(i < pstate->entries.count - 1)
+       {
+              // basically memmove, but memmove doesn't work because
+              // of overlap(I think) [[ TEMPORARY SOLUTION ]]
+              for(idx = 0;idx < pstate->entries.count-i;idx++){
+                     // fprintf(stderr,"%zu; entry_selected_index=%zu",idx,pstate->entry_selected_index);
+                     pstate->entries.items[i+idx]=pstate->entries.items[i+idx+1];
+              }
+       } else {
+              pstate->entry_selected_index--;
+       }
        pstate->entries.count--;
        return true;
 }
@@ -354,6 +387,16 @@ bool action_delete_entry([[maybe_unused]] struct sstate* pstate){
 bool
 action_add_entry_time([[maybe_unused]] struct sstate* pstate){
        return modify_entry_date(pstate, false, true);
+}
+
+bool
+action_remove_entry_time([[maybe_unused]] struct sstate* pstate){
+       if(pstate->entries.count && pstate->entry_selected_index > 0
+       && pstate->entry_selected_index < pstate->entries.count){
+              pstate->entries.items[pstate->entry_selected_index].is_date_time = false;
+              return true;
+       }
+       return false;
 }
 
 bool
@@ -376,12 +419,12 @@ void tui_init(WINDOW* entrywin, int entry_width, uint32_t* pwindow_width, uint32
        }
 }
 
-char*
+void
 tui_entry(const char* entry_title, 
               uint32_t mainwindow_height, uint32_t mainwindow_width,
-              uint32_t entry_width){
+              uint32_t entry_width, char entry_buffer[], size_t bufsize){
        WINDOW* entrywin;
-       char buffer[BUFF_SIZE];
+       char buffer[bufsize];
        uint32_t window_width;
        uint32_t window_start_x;
 
@@ -440,8 +483,7 @@ tui_entry(const char* entry_title,
        buffer[i] = '\0';
        wclear(entrywin);
        delwin(entrywin);
-
-       return strdup(buffer);
+       strncpy(entry_buffer,buffer,bufsize);
 }
 
 bool
@@ -468,8 +510,11 @@ save(struct sstate* pstate, FILE* file, const char* filename){
 bool 
 action_load([[maybe_unused]] struct sstate* pstate)
 {
-       char* load_filename = tui_entry("Load in path:", pstate->height, pstate->width, 100);
-       const size_t load_filename_sizeof = sizeof(load_filename);
+#define FILENAME_BUFSIZE 256
+       char load_filename[FILENAME_BUFSIZE];
+       const size_t load_filename_sizeof = FILENAME_BUFSIZE;
+
+       tui_entry("Load in path:", pstate->height, pstate->width, 100, load_filename, FILENAME_BUFSIZE);
        FILE* file = fopen(load_filename,"r");
 
        if(file){
@@ -482,15 +527,21 @@ action_load([[maybe_unused]] struct sstate* pstate)
               refresh();
               return false;
        }
+#undef FILENAME_BUFSIZE
 }
 bool 
 action_save([[maybe_unused]] struct sstate* pstate)
 {
+#define SAVE_BUFFER_PATH_SIZE 512
+       char save_buffer_path[SAVE_BUFFER_PATH_SIZE];
        char* save_filename;
        bool save_ret;
        if(*filename_save_buffer != '\0')
               save_filename = &filename_save_buffer[0];
-       else   save_filename = tui_entry("Save in path:", pstate->height, pstate->width, 100);
+       else {
+              tui_entry("Save in path:", pstate->height, pstate->width, 100, save_buffer_path, 512);
+              save_filename = save_buffer_path;
+       }
 
        FILE* file = fopen(save_filename,"w");
        if(file){
@@ -504,26 +555,31 @@ action_save([[maybe_unused]] struct sstate* pstate)
               refresh();
               return false;
        }
+#undef SAVE_BUFFER_PATH_SIZE
 }
 
 bool
 action_add_entry_command([[maybe_unused]] struct sstate* pstate)
 {
-       char* delta_time_buffer;
-       char* command_buffer;
+#define DELTA_TIME_BUFFER_SIZE  256
+#define COMMAND_BUFFER_SIZE     256
+       char delta_time_buffer[DELTA_TIME_BUFFER_SIZE];
+       char command_buffer[COMMAND_BUFFER_SIZE];
        long hours, minutes, seconds;
 
        if(!pstate->entries.count) return false;
 
-       delta_time_buffer = tui_entry("Time remaining from the due time when the command should execute(HH:MM:SS)",
-                     pstate->height,pstate->width,256);
+       tui_entry("Time remaining from the due time when the command should execute(HH:MM:SS)",
+                     pstate->height,pstate->width,256,delta_time_buffer,DELTA_TIME_BUFFER_SIZE);
 
        if(sscanf(delta_time_buffer, "%ld:%ld:%ld", &hours, &minutes, &seconds) == 3){
               if(hours < 0 || minutes < 0 || seconds < 0)
                      return false;
               struct calendar_entry* cal_entry = &pstate->entries.items[pstate->entry_selected_index];
               struct tm due_date = cal_entry->duedate;
-              command_buffer = tui_entry("Alarm filename from ~/.alarms", pstate->height, pstate->width, 256);
+              tui_entry("Alarm filename from ~/.alarms", pstate->height, pstate->width,
+                            256, command_buffer, COMMAND_BUFFER_SIZE);
+
               time_t unix_delta = hours*3600+minutes*60+seconds;
               struct tm tm_now = *gmtime(&(time_t){time(NULL)});
 
@@ -533,14 +589,13 @@ action_add_entry_command([[maybe_unused]] struct sstate* pstate)
               if(unix_due_date - unix_delta > unix_now){
                      time_t secs_yet =  unix_due_date - unix_delta - unix_now;
                      if(secs_yet <= 0){
-                            free(command_buffer);
-                            free(delta_time_buffer);
                             return false;
                      }
                      int max_length = 6 + (int)log10((double)secs_yet) + 2 + 1 + 256 + 1;
                      char command_formatted[max_length];
 
                      pstate->entries.items[pstate->entry_selected_index].is_due_command = true;
+
                      strncpy(pstate->entries.items[pstate->entry_selected_index].due_command,
                                    command_buffer, strlen(command_buffer));
                      exec_due(command_buffer, secs_yet);
@@ -550,43 +605,46 @@ action_add_entry_command([[maybe_unused]] struct sstate* pstate)
                      getch();
                      refresh();
               } else {
-
-                     free(command_buffer);
-                     free(delta_time_buffer);
-
                      return false;
               }
        }
 
        return false;
 
+#undef DELTA_TIME_BUFFER_SIZE
+#undef COMMAND_BUFFER_SIZE   
 }
+
+
+
 bool
 action_add_entry([[maybe_unused]] struct sstate* pstate)
 {
+#define DESCRIPTION_BUFFER_SIZE  256
+#define DATE_BUFFER_SIZE         256
+#define PRIORITY_BUFFER_SIZE     256
+
        int ch;
-       char* description_buffer;
-       char* date_buffer;
+       char description_buffer[DESCRIPTION_BUFFER_SIZE];
+       char date_buffer[DATE_BUFFER_SIZE];
        bool is_due_date = true;
        bool is_date_time = false;
-       char* priority_buffer;
+       char priority_buffer[PRIORITY_BUFFER_SIZE];
        int priority;
        struct tm tm_duedate = {0};
        struct tm tm_duedate_time = {0};
        struct tm tm_now = {0};
        size_t i = 0;
 
-       description_buffer = tui_entry("Entry name", pstate->height, pstate->width, 100);
-       box(stdscr, 0, 0);
-       priority_buffer = tui_entry("Entry priority(number)", pstate->height, pstate->width, 100);
-       box(stdscr, 0, 0);
-       date_buffer = tui_entry("Entry due date (DD/MM/YYYY)", pstate->height, pstate->width, 100);
+       tui_entry("Entry name", pstate->height, pstate->width, 100, description_buffer, DESCRIPTION_BUFFER_SIZE);
+       box(stdscr, 0, 0); tui_entry("Entry priority(number)", pstate->height, pstate->width, 100, priority_buffer, PRIORITY_BUFFER_SIZE);
+       box(stdscr, 0, 0); tui_entry("Entry due date (DD/MM/YYYY)", pstate->height, pstate->width, 100,date_buffer,DATE_BUFFER_SIZE);
 
        if(strptime(date_buffer, "%d/%m/%Y", &tm_duedate) == NULL){
               //fprintf(pstate->log, "Failed to parse date.");
               is_due_date = false;
        } else {
-              date_buffer = tui_entry("Entry due time (hh:mm:ss)", pstate->height, pstate->width, 100);
+              tui_entry("Entry due time (hh:mm:ss)", pstate->height, pstate->width, 100, date_buffer, DATE_BUFFER_SIZE);
 
               if(strptime(date_buffer, "%H:%M:%S", &tm_duedate_time) != NULL){
                      is_date_time = true;
@@ -640,6 +698,9 @@ action_add_entry([[maybe_unused]] struct sstate* pstate)
        }
        refresh();
        return true;
+#undef DESCRIPTION_BUFFER_SIZE 
+#undef DATE_BUFFER_SIZE        
+#undef PRIORITY_BUFFER_SIZE    
 }
 
 [[noreturn]] bool

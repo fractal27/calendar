@@ -112,10 +112,13 @@ extern bool save(struct sstate* pstate, FILE* stream, const char* filename);
 extern bool action_set_due_command         ([[maybe_unused]] struct sstate* pstate); 
 extern bool action_selection_down          ([[maybe_unused]] struct sstate* pstate); 
 extern bool action_selection_up            ([[maybe_unused]] struct sstate* pstate); 
+extern bool action_move_selected_up        ([[maybe_unused]] struct sstate* pstate); 
+extern bool action_move_selected_down      ([[maybe_unused]] struct sstate* pstate); 
 
 extern bool action_add_entry               ([[maybe_unused]] struct sstate* pstate); 
 extern bool action_add_entry_date          ([[maybe_unused]] struct sstate* pstate);
 extern bool action_add_entry_time          ([[maybe_unused]] struct sstate* pstate);
+extern bool action_remove_entry_time          ([[maybe_unused]] struct sstate* pstate);
 extern bool action_add_entry_command       ([[maybe_unused]] struct sstate* pstate);
 extern bool action_modify_entry_description([[maybe_unused]] struct sstate* pstate); 
 extern bool action_modify_entry_date       ([[maybe_unused]] struct sstate* pstate); 

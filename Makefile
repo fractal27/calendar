@@ -1,4 +1,5 @@
 
+PREFIX ?= ~/.local
 LIBS   :=`pkgconf --libs ncurses` -lm
 TARGET := calendar
 SOURCES:= main.c calendar.c
@@ -6,9 +7,13 @@ HEADERS:= 		 calendar.h config.h
 
 all: ${TARGET} test
 
-${TARGET}: ${SOURCES} ${HEADERS}
-	${CC} -O2 -o ${TARGET} ${SOURCES} ${LIBS}
 
+${TARGET}: ${SOURCES} ${HEADERS}
+	${CC} -fsanitize=address -fPIE -O2 -o ${TARGET} ${SOURCES} ${LIBS}
+
+install:${TARGET}
+	cp ${TARGET} ${PREFIX}/bin
+	
 clean:
 	rm -f ${TARGET}
 

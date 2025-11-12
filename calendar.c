@@ -505,6 +505,7 @@ save(struct sstate* pstate, FILE* file, const char* filename){
               strncpy(filename_save_buffer,filename,BUFF_SIZE-1);
               return true;
        }
+       return false;
 }
 
 bool 
@@ -532,14 +533,14 @@ action_load([[maybe_unused]] struct sstate* pstate)
 bool 
 action_save([[maybe_unused]] struct sstate* pstate)
 {
-#define SAVE_BUFFER_PATH_SIZE 512
+#define SAVE_BUFFER_PATH_SIZE  BUFF_SIZE
        char save_buffer_path[SAVE_BUFFER_PATH_SIZE];
        char* save_filename;
        bool save_ret;
        if(*filename_save_buffer != '\0')
               save_filename = &filename_save_buffer[0];
        else {
-              tui_entry("Save in path:", pstate->height, pstate->width, 100, save_buffer_path, 512);
+              tui_entry("Save in path:", pstate->height, pstate->width, 100, save_buffer_path, SAVE_BUFFER_PATH_SIZE);
               save_filename = save_buffer_path;
        }
 

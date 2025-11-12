@@ -9,7 +9,7 @@ all: ${TARGET} test
 
 
 ${TARGET}: ${SOURCES} ${HEADERS}
-	${CC} -fsanitize=address -fPIE -O2 -o ${TARGET} ${SOURCES} ${LIBS}
+	${CC} -fsanitize=address -fPIC -O2 -o ${TARGET} ${SOURCES} ${LIBS}
 
 install:${TARGET}
 	cp ${TARGET} ${PREFIX}/bin

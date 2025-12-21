@@ -21,7 +21,7 @@
 #define max(a, b)  ((a > b)? a: b)
 #define min(a, b)  ((a < b)? a: b)
 
-const char* top_bar_message = "CLI Calendar v0.5";
+const char* top_bar_message = "CLI Calendar v0.6";
 const char* help_message_header = "HELP";
 char filename_save_buffer[BUFF_SIZE];
 size_t keybinds_n;
@@ -46,11 +46,7 @@ init(struct sstate* pstate) {
        cbreak();
        noecho();
        clear();
-       // mousemask(ALL_MOUSE_EVENTS | REPORT_MOUSE_POSITION, NULL);
-
-       //mouseinterval(0);  // Respond to mouse quickly
        keypad(stdscr, TRUE);
-       printf("\033[?1003h\n"); // Enable mouse move events (drag)
        size_t i = sizeof(keybinds)/sizeof(struct keybind);
        size_t str_len;
        keybinds_n = i;
@@ -72,21 +68,39 @@ clamp(int v, int min, int max){
        return v;
 }
 
+void
+display_comment(struct sstate* pstate, int color_pair, const char* fmt,...){
+       char buf[BUFF_SIZE];
+       va_list args;
+       va_start(args, fmt);
+       vsprintf(buf, fmt, args);
+       mvprintw(pstate->height-1, 1, "[%s]",buf);
+       refresh();
+}
+
+
+
+
+
+
 
 bool 
 action_move_selected_down([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: move_selected_down");
        if(pstate->entry_selected_index >= pstate->entries.count - 1)
               return false;
 
        struct calendar_entry tmp = pstate->entries.items[pstate->entry_selected_index];
        pstate->entries.items[pstate->entry_selected_index] = pstate->entries.items[pstate->entry_selected_index+1];
        pstate->entries.items[pstate->entry_selected_index+1] = tmp;
+       pstate->modifications.selection = true;
        action_selection_down(pstate);
        return true;
 }
 
 bool 
 action_selection_down([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: selection_down");
        if(pstate->entry_selected_index < pstate->entries.count-1) {
               pstate->entry_selected_index++;
        }
@@ -108,6 +122,7 @@ exec_due(const char* timer_path, long long secs){
 
 bool 
 action_move_selected_up([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: move_selected_up");
        struct calendar_entry tmp = pstate->entries.items[pstate->entry_selected_index];
        pstate->entries.items[pstate->entry_selected_index] = pstate->entries.items[pstate->entry_selected_index-1];
        pstate->entries.items[pstate->entry_selected_index-1] = tmp;
@@ -117,6 +132,7 @@ action_move_selected_up([[maybe_unused]] struct sstate* pstate){
 
 bool 
 action_selection_up([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: selection_up");
        if(pstate->entry_selected_index > 0) {
               pstate->entry_selected_index--;
        } else return false;
@@ -127,6 +143,7 @@ action_selection_up([[maybe_unused]] struct sstate* pstate){
 
 bool 
 action_highlight([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: highlight");
        bool present = false;
 
        for(int i = 0; i < pstate->highlighted.count; i++){
@@ -136,12 +153,15 @@ action_highlight([[maybe_unused]] struct sstate* pstate){
               }
        }
 
-       if(!present)
+       if(!present){
               nob_da_append(&pstate->highlighted, pstate->entry_selected_index);
+              pstate->modifications.highlight = true;
+       }
        return !present;
 }
 bool 
 action_unhighlight([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: unhighlight");
        bool present = false;
 
        for(int i = 0; i < pstate->highlighted.count; i++){
@@ -150,6 +170,7 @@ action_unhighlight([[maybe_unused]] struct sstate* pstate){
                      if(i != pstate->highlighted.count - 1)
                             memmove(&pstate->highlighted.items[i],&pstate->highlighted.items[i+1],sizeof(size_t));
                      pstate->highlighted.count--;
+                     pstate->modifications.highlight = true;
                      break;
               }
        }
@@ -159,12 +180,15 @@ action_unhighlight([[maybe_unused]] struct sstate* pstate){
 
 bool 
 action_unhighlight_all([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: unhighlight_all");
        nob_da_resize(&pstate->highlighted,0);
+       pstate->modifications.highlight = true;
        return true;
 }
 
 bool
 action_modify_entry_description([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: modify_entry_description");
        if(!pstate->entries.count)
         return false;
        char buffer[BUFF_SIZE];
@@ -205,6 +229,7 @@ action_modify_entry_description([[maybe_unused]] struct sstate* pstate){
        strncpy(pstate->entries.items[pstate->entry_selected_index].description,
                      buffer, strlen(buffer)+1);
        pstate->entries.items[pstate->entry_selected_index].modified_on = *localtime(&(time_t){time(NULL)});
+       pstate->modifications.entries = true;
        return 1;
 }
 
@@ -352,48 +377,54 @@ modify_entry_date(struct sstate* pstate, bool add, bool add_time){
        } else pstate->entries.items[pstate->entry_selected_index].duedate = tm_duedate;
 
        pstate->entries.items[pstate->entry_selected_index].modified_on = now;
+       pstate->modifications.entries = true;
 
        return true;
 }
 
 bool
 action_add_entry_date([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: add_entry_date");
        return modify_entry_date(pstate, true, false);
 }
 
 bool action_delete_entry([[maybe_unused]] struct sstate* pstate){
+       // display_comment(pstate, 1, "action: delete_entry");
+
        size_t i = pstate->entry_selected_index;
        if(!pstate->entries.count)
               return false;
 
        calendar_entry* entry_sel = &pstate->entries.items[i];
        size_t idx;
-       // endwin();
        if(i < pstate->entries.count - 1)
        {
               // basically memmove, but memmove doesn't work because
-              // of overlap(I think) [[ TEMPORARY SOLUTION ]]
+              // of overlap(I think) @TMPSOL
               for(idx = 0;idx < pstate->entries.count-i;idx++){
-                     // fprintf(stderr,"%zu; entry_selected_index=%zu",idx,pstate->entry_selected_index);
                      pstate->entries.items[i+idx]=pstate->entries.items[i+idx+1];
               }
-       } else {
+       } else if(pstate->entries.count != 1){
               pstate->entry_selected_index--;
        }
        pstate->entries.count--;
+       pstate->modifications.selection = true;
        return true;
 }
 
 bool
 action_add_entry_time([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: add_entry_time");
        return modify_entry_date(pstate, false, true);
 }
 
 bool
 action_remove_entry_time([[maybe_unused]] struct sstate* pstate){
+       display_comment(pstate, 1, "action: remove_entry_time");
        if(pstate->entries.count && pstate->entry_selected_index > 0
        && pstate->entry_selected_index < pstate->entries.count){
               pstate->entries.items[pstate->entry_selected_index].is_date_time = false;
+              pstate->modifications.selection = true;
               return true;
        }
        return false;
@@ -401,7 +432,10 @@ action_remove_entry_time([[maybe_unused]] struct sstate* pstate){
 
 bool
 action_modify_entry_date([[maybe_unused]] struct sstate* pstate){
-       return modify_entry_date(pstate, false, false);
+       display_comment(pstate, 1, "action: modify_entry_date");
+       bool create_date = !pstate->entries.items[pstate->entry_selected_index].is_due_date;
+
+       return modify_entry_date(pstate, create_date, false);
 }
 
 void tui_init(WINDOW* entrywin, int entry_width, uint32_t* pwindow_width, uint32_t mainwindow_width,
@@ -419,7 +453,7 @@ void tui_init(WINDOW* entrywin, int entry_width, uint32_t* pwindow_width, uint32
        }
 }
 
-void
+bool
 tui_entry(const char* entry_title, 
               uint32_t mainwindow_height, uint32_t mainwindow_width,
               uint32_t entry_width, char entry_buffer[], size_t bufsize){
@@ -450,7 +484,7 @@ tui_entry(const char* entry_title,
               if(prevheight != mainwindow_height || prevwidth != mainwindow_width){
                      tui_init(entrywin,entry_width, &window_width,
                                   mainwindow_width, entry_title, &window_start_x, false);
-                     wclear(stdscr);
+                     clear();
                      wrefresh(entrywin);
               }
               prevheight = mainwindow_height;
@@ -478,12 +512,16 @@ tui_entry(const char* entry_title,
                      mvwaddch(entrywin, 1, 1 + i, ch);
                      //wrefresh(entrywin);
                      i++;
+              } else {
+                     // maybe ? 
+                     return false;
               }
        }
        buffer[i] = '\0';
        wclear(entrywin);
        delwin(entrywin);
        strncpy(entry_buffer,buffer,bufsize);
+       return true;
 }
 
 bool
@@ -493,6 +531,7 @@ load(struct sstate* pstate, FILE* file, const char* filename)
        nob_da_reserve(&pstate->entries,pstate->entries.count);
        if(fread(pstate->entries.items,sizeof(struct calendar_entry),pstate->entries.count,file)){
               strncpy(filename_save_buffer,filename,BUFF_SIZE-1);
+              pstate->modifications.entries = true;
               return true;
        }
        return false;
@@ -502,7 +541,8 @@ save(struct sstate* pstate, FILE* file, const char* filename){
        fwrite(&pstate->entries.count,sizeof(size_t),1,file);
        if(fwrite(pstate->entries.items,sizeof(*pstate->entries.items)*pstate->entries.count,pstate->entries.count,file)){
               fflush(file);
-              strncpy(filename_save_buffer,filename,BUFF_SIZE-1);
+              if(filename_save_buffer != filename)
+                     memmove(filename_save_buffer,filename,BUFF_SIZE);
               return true;
        }
        return false;
@@ -512,6 +552,7 @@ bool
 action_load([[maybe_unused]] struct sstate* pstate)
 {
 #define FILENAME_BUFSIZE 256
+       display_comment(pstate, 1, "action: load");
        char load_filename[FILENAME_BUFSIZE];
        const size_t load_filename_sizeof = FILENAME_BUFSIZE;
 
@@ -534,6 +575,7 @@ bool
 action_save([[maybe_unused]] struct sstate* pstate)
 {
 #define SAVE_BUFFER_PATH_SIZE  BUFF_SIZE
+       display_comment(pstate, 1, "action: save");
        char save_buffer_path[SAVE_BUFFER_PATH_SIZE];
        char* save_filename;
        bool save_ret;
@@ -552,7 +594,7 @@ action_save([[maybe_unused]] struct sstate* pstate)
               refresh();
               return save_ret;
        } else {
-              mvprintw(0, 1, "Couldn't save file `%s`, because of `%s`", save_filename, strerror(errno));
+              display_comment(pstate, 2, "Couldn't save file `%s`, because of `%s`", save_filename, strerror(errno));
               refresh();
               return false;
        }
@@ -564,6 +606,7 @@ action_add_entry_command([[maybe_unused]] struct sstate* pstate)
 {
 #define DELTA_TIME_BUFFER_SIZE  256
 #define COMMAND_BUFFER_SIZE     256
+       display_comment(pstate, 1, "action: add_entry_command");
        char delta_time_buffer[DELTA_TIME_BUFFER_SIZE];
        char command_buffer[COMMAND_BUFFER_SIZE];
        long hours, minutes, seconds;
@@ -624,7 +667,7 @@ action_add_entry([[maybe_unused]] struct sstate* pstate)
 #define DESCRIPTION_BUFFER_SIZE  256
 #define DATE_BUFFER_SIZE         256
 #define PRIORITY_BUFFER_SIZE     256
-
+       display_comment(pstate, 1, "action: add_entry");
        int ch;
        char description_buffer[DESCRIPTION_BUFFER_SIZE];
        char date_buffer[DATE_BUFFER_SIZE];
@@ -687,6 +730,7 @@ action_add_entry([[maybe_unused]] struct sstate* pstate)
                             memmove(&pstate->entries.items[i+1],&pstate->entries.items[i],
                                           sizeof(struct calendar_entry)*(pstate->entries.count-i+1));
                             pstate->entries.items[i] = new_entry;
+                            pstate->modifications.entries = true;
                             break;
                      }
               }
@@ -713,6 +757,7 @@ action_quit([[maybe_unused]] struct sstate* pstate){
 bool
 action_show_helpmsg(struct sstate* pstate)
 {
+       display_comment(pstate, 1, "action: show_helpmsg");
        WINDOW* helpwin;
        size_t nulls = 0;
        size_t cur_nulls = 0;
@@ -724,7 +769,7 @@ action_show_helpmsg(struct sstate* pstate)
 
        helpwin = newwin(keybinds_n+2-nulls, maxlen+2, (pstate->height-keybinds_n+nulls)/2-1, (pstate->width-maxlen)/2-1);
        box(helpwin, 0, 0);
-       mvwprintw(helpwin, 0, (maxlen-strlen(help_message_header))/2, "%s-%zu", help_message_header, keybinds_n);
+       mvwprintw(helpwin, 0, (maxlen-strlen(help_message_header))/2, "%s(%zu keys)", help_message_header, keybinds_n);
 
        for(int i = 0; i < keybinds_n; i++){ 
               if(keybinds[i].help_msg != NULL) // this means it's not meant to be displayed
@@ -750,9 +795,12 @@ visualize(struct sstate* pstate)
               // readjust the count
               pstate->entries.count = sizeof(pstate->entries.items)/ sizeof(struct calendar_entry)
        }*/
-       wclear(stdscr);
+       refresh();
        box(stdscr,0,0);
+
+       // center message
        mvprintw(0,(pstate->width-strlen(top_bar_message))/2,"%s",top_bar_message);
+
        for(size_t i = 0; i < pstate->entries.count && i < pstate->height-2; i++){
               for(size_t j = 0; j < pstate->highlighted.count; j++)
                      if(pstate->highlighted.items[j] == i){ attron(COLOR_PAIR(PAIR_HIGHLIGHT)); break;}
@@ -789,15 +837,17 @@ mainloop(struct sstate* pstate)
         while(running){
 
                getmaxyx(stdscr, pstate->height, pstate->width);
-               if(prevheight != pstate->height || prevwidth != pstate->width){
-                      refresh();
+               if(prevheight != pstate->height || prevwidth != pstate->width 
+               || pstate->modifications.entries || pstate->modifications.highlight 
+               || pstate->modifications.selection){
+                      clear();
                }
+               visualize(pstate);
 
                prevheight = pstate->height;
                prevwidth = pstate->width;
 
 
-               visualize(pstate);
 
                if((ch = getch())){
                       for(size_t i = 0;i < keybinds_n;i++){ 
@@ -818,7 +868,7 @@ int finish(struct sstate* pstate){
        if(pstate->log &&
           pstate->log != stdin &&
           pstate->log != stdout &&
-          pstate->log != stderr){ // is not  a main buffer
+          pstate->log != stderr){ // is not  a main buffer and not NULL
               fclose(pstate->log);
        }
        endwin();

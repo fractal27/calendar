@@ -7,7 +7,7 @@
 #define VEC_SIZE(a) (a ? sizeof(a)/sizeof(*a) : 0)
 
 #ifndef LOGFILE_NAME
-#define LOGFILE_NAME "~/.local/share/calendar/calendar.log"
+#define LOGFILE_NAME "/home/ganon/.local/share/calendar/calendar.log"
 //#define LOGFILE_NAME "calendar.log"
 #endif
 
@@ -62,6 +62,11 @@ typedef struct calendar_entry {
 struct sstate {
 		int height;
 		int width;
+        struct {
+               bool entries;
+               bool selection;
+               bool highlight;
+        } modifications; // since last window write, only for display
 
         struct s_entries{
                calendar_entry* items;
@@ -103,7 +108,6 @@ extern int finish(struct sstate* pstate);
 //extern bool is_shift([[maybe_unused]] struct sstate* pstate);
 //extern bool is_control([[maybe_unused]] struct sstate* pstate);
 extern void exec_due(const char* timer_path, long long secs);
-
 extern bool modify_entry_date(struct sstate* pstate, bool add, bool add_time); 
 extern bool load(struct sstate* pstate, FILE* stream, const char* filename); 
 extern bool save(struct sstate* pstate, FILE* stream, const char* filename); 

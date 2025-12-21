@@ -12,7 +12,7 @@ ${TARGET}: ${SOURCES} ${HEADERS}
 	${CC} -fsanitize=address -fPIC -O2 -o ${TARGET} ${SOURCES} ${LIBS}
 
 install:${TARGET}
-	cp ${TARGET} ${PREFIX}/bin
+	install ${TARGET} ${PREFIX}/bin
 	
 clean:
 	rm -f ${TARGET}
